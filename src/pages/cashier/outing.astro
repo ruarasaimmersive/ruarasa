@@ -1,0 +1,12 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { OutingManager } from '../../components/OutingManager';
+import Navigation from '../../components/Navigation';
+---
+
+<Layout title="Jadwal Outing - Kasir Rua Rasa">
+  <Navigation client:only="react" activePage="outing" />
+  <main class="md:px-4 md:py-10 pb-32">
+    <OutingManager client:only="react" onBack={() => { window.location.href = '/cashier'; }} />
+  </main>
+</Layout>

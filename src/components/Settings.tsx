@@ -2,12 +2,11 @@ import React, { useState, useEffect } from 'react'
 import { initDB, type ProductDoc } from '../db'
 import ConfirmModal from './ConfirmModal'
 import { PackageKanban } from './PackageKanban'
-import { OutingManager } from './OutingManager'
 import { DEFAULT_PACKAGE_GROUPS, DEFAULT_TICKET_PACKAGES } from '../constants'
 
 const Settings = () => {
   const [products, setProducts] = useState<ProductDoc[]>([])
-  const [viewMode, setViewMode] = useState<'main' | 'kanban' | 'outing'>('main')
+  const [viewMode, setViewMode] = useState<'main' | 'kanban'>('main')
   const [isEditing, setIsEditing] = useState<ProductDoc | null>(null)
   const [editForm, setEditForm] = useState<Partial<ProductDoc>>({})
 
@@ -228,10 +227,6 @@ const Settings = () => {
     return <PackageKanban onBack={() => setViewMode('main')} />
   }
 
-  if (viewMode === 'outing') {
-    return <OutingManager onBack={() => setViewMode('main')} />
-  }
-
   return (
     <div className='slide-in-from-bottom-4 space-y-6 mx-auto px-4 md:px-0 max-w-2xl animate-in duration-500 fade-in'>
       <div className='flex flex-wrap justify-between items-end gap-4 mb-8'>
@@ -242,12 +237,6 @@ const Settings = () => {
           <p className='text-zinc-500'>Kelola konfigurasi sistem dan paket</p>
         </div>
         <div className='flex flex-wrap gap-2'>
-          <button
-            onClick={() => setViewMode('outing')}
-            className='flex items-center gap-2 bg-sky-500 hover:bg-sky-600 px-4 py-2 rounded-xl font-bold text-white text-sm transition-all cursor-pointer'
-          >
-            🚌 Jadwal Outing
-          </button>
           <button
             onClick={() => setViewMode('kanban')}
             className='flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 px-4 py-2 rounded-xl font-bold text-white text-sm transition-all cursor-pointer'

@@ -37,6 +37,7 @@ export interface TicketPackage {
   features?: string[]
   badge?: string
   popular?: boolean
+  showOnHome?: boolean
 }
 
 export interface PackageGroup {
@@ -63,6 +64,7 @@ export const PackageKanban = ({ onBack }: { onBack: () => void }) => {
     const saved = localStorage.getItem('ticket_packages')
     return saved ? JSON.parse(saved) : DEFAULT_PACKAGES
   })
+  const [togglingId, setTogglingId] = useState<string | null>(null)
 
   const [showGroupModal, setShowGroupModal] = useState(false)
   const [editingGroup, setEditingGroup] = useState<PackageGroup | null>(null)
@@ -111,6 +113,7 @@ export const PackageKanban = ({ onBack }: { onBack: () => void }) => {
           features: Array.isArray(row.features) ? row.features : ['Immersive'],
           badge: row.badge || '',
           popular: Boolean(row.popular),
+          showOnHome: row.show_on_home !== false,
         }))
 
         setPackages(mapped)
@@ -165,34 +168,78 @@ export const PackageKanban = ({ onBack }: { onBack: () => void }) => {
   }
 
   const savePackage = async (pkg: TicketPackage) => {
-    const nextList = packages.find((p) => p.id === pkg.id)
-      ? packages.map((p) => (p.id === pkg.id ? pkg : p))
-      : [...packages, pkg]
+    const normalizedPkg: TicketPackage = {
+      ...pkg,
+      showOnHome: pkg.showOnHome !== false,
+    }
+    const nextList = packages.find((p) => p.id === normalizedPkg.id)
+      ? packages.map((p) => (p.id === normalizedPkg.id ? normalizedPkg : p))
+      : [...packages, normalizedPkg]
 
     setPackages(nextList)
     localStorage.setItem('ticket_packages', JSON.stringify(nextList))
     setShowPkgModal(false)
 
-    const grp = groups.find((g) => g.id === pkg.groupId)
+    const grp = groups.find((g) => g.id === normalizedPkg.groupId)
     try {
       await upsertTicketPackage({
-        id: pkg.id,
-        group_id: pkg.groupId,
+        id: normalizedPkg.id,
+        group_id: normalizedPkg.groupId,
         group_name: grp?.name || 'Reguler',
-        name: pkg.name,
-        variant: pkg.variant,
-        nominal: Number(pkg.nominal || 0),
+        name: normalizedPkg.name,
+        variant: normalizedPkg.variant,
+        nominal: Number(normalizedPkg.nominal || 0),
         display_nominal: Number(
-          pkg.displayNominal === '' ? pkg.nominal || 0 : pkg.displayNominal,
+          normalizedPkg.displayNominal === ''
+            ? normalizedPkg.nominal || 0
+            : normalizedPkg.displayNominal,
         ),
-        rules: pkg.rules || [],
-        features: pkg.features || ['Immersive'],
-        badge: pkg.badge || '',
-        popular: Boolean(pkg.popular),
-      } as any)
+        rules: normalizedPkg.rules || [],
+        features: normalizedPkg.features || ['Immersive'],
+        badge: normalizedPkg.badge || '',
+        popular: Boolean(normalizedPkg.popular),
+        show_on_home: normalizedPkg.showOnHome !== false,
+      })
     } catch (err) {
       console.error(err)
       alert('Tersimpan di browser, tetapi gagal sinkron ke Supabase. Cek koneksi internet.')
+    }
+  }
+
+  const toggleShowOnHome = async (pkg: TicketPackage) => {
+    const nextVisible = !(pkg.showOnHome !== false)
+    const updated: TicketPackage = { ...pkg, showOnHome: nextVisible }
+
+    setTogglingId(pkg.id)
+    const nextList = packages.map((p) => (p.id === pkg.id ? updated : p))
+    setPackages(nextList)
+    localStorage.setItem('ticket_packages', JSON.stringify(nextList))
+
+    const grp = groups.find((g) => g.id === pkg.groupId)
+    try {
+      await upsertTicketPackage({
+        id: updated.id,
+        group_id: updated.groupId,
+        group_name: grp?.name || 'Reguler',
+        name: updated.name,
+        variant: updated.variant,
+        nominal: Number(updated.nominal || 0),
+        display_nominal: Number(
+          updated.displayNominal === ''
+            ? updated.nominal || 0
+            : updated.displayNominal,
+        ),
+        rules: updated.rules || [],
+        features: updated.features || ['Immersive'],
+        badge: updated.badge || '',
+        popular: Boolean(updated.popular),
+        show_on_home: nextVisible,
+      })
+    } catch (err) {
+      console.error('Gagal update status beranda:', err)
+      alert('Gagal mengubah status tampilan beranda ke Supabase.')
+    } finally {
+      setTogglingId(null)
     }
   }
 
@@ -214,7 +261,7 @@ export const PackageKanban = ({ onBack }: { onBack: () => void }) => {
       <div className='flex items-center gap-4 mb-6'>
         <button
           onClick={onBack}
-          className='bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 p-2 rounded-xl transition-colors'
+          className='bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 p-2 rounded-xl transition-colors cursor-pointer'
         >
           <svg
             width='20'
@@ -229,10 +276,10 @@ export const PackageKanban = ({ onBack }: { onBack: () => void }) => {
         </button>
         <div>
           <h2 className='font-extrabold text-zinc-900 dark:text-white text-3xl tracking-tight'>
-            Atur Harga & Paket
+            Atur Harga &amp; Paket
           </h2>
-          <p className='text-zinc-500'>
-            Kelola dinamis kategori dan aturan harga tiket.
+          <p className='text-zinc-500 text-sm'>
+            Klik ikon <span className='font-bold text-emerald-600'>ON / OFF</span> di kartu paket untuk menampilkan atau menyembunyikan paket di beranda.
           </p>
         </div>
       </div>
@@ -243,7 +290,7 @@ export const PackageKanban = ({ onBack }: { onBack: () => void }) => {
             setEditingGroup(null)
             setShowGroupModal(true)
           }}
-          className='bg-zinc-900 dark:bg-white px-4 py-2 rounded-xl font-bold text-white dark:text-zinc-900 text-sm'
+          className='bg-zinc-900 dark:bg-white px-4 py-2 rounded-xl font-bold text-white dark:text-zinc-900 text-sm cursor-pointer'
         >
           + Tambah Jenis Paket
         </button>
@@ -265,7 +312,7 @@ export const PackageKanban = ({ onBack }: { onBack: () => void }) => {
                     setEditingGroup(group)
                     setShowGroupModal(true)
                   }}
-                  className='p-1 text-zinc-400 hover:text-emerald-500 transition-colors'
+                  className='p-1 text-zinc-400 hover:text-emerald-500 transition-colors cursor-pointer'
                 >
                   <svg
                     width='16'
@@ -280,7 +327,7 @@ export const PackageKanban = ({ onBack }: { onBack: () => void }) => {
                 </button>
                 <button
                   onClick={() => deleteGroup(group.id)}
-                  className='p-1 text-zinc-400 hover:text-red-500 transition-colors'
+                  className='p-1 text-zinc-400 hover:text-red-500 transition-colors cursor-pointer'
                 >
                   <svg
                     width='16'
@@ -299,56 +346,118 @@ export const PackageKanban = ({ onBack }: { onBack: () => void }) => {
             <div className='flex flex-col flex-1 gap-3'>
               {packages
                 .filter((p) => p.groupId === group.id)
-                .map((pkg) => (
-                  <div
-                    key={pkg.id}
-                    className='bg-white dark:bg-zinc-800 shadow-sm p-4 border border-zinc-100 dark:border-zinc-700 rounded-2xl'
-                  >
-                    <div className='flex justify-between items-start mb-2'>
-                      <h4 className='font-bold text-zinc-900 dark:text-white'>
-                        {pkg.name}
-                      </h4>
-                      <span className='bg-zinc-100 dark:bg-zinc-700 px-2 py-0.5 rounded-full font-bold text-[10px] text-zinc-500'>
-                        {pkg.variant}
-                      </span>
-                    </div>
-                    <div className='flex justify-between text-zinc-500 text-sm'>
-                      <span>Nominal:</span>
-                      <span className='font-medium text-emerald-600 dark:text-emerald-400'>
-                        Rp {Number(pkg.nominal).toLocaleString('id-ID')}
-                      </span>
-                    </div>
-                    {(pkg.features?.length || 0) > 0 && (
-                      <div className='flex flex-wrap gap-1 mt-2'>
-                        {pkg.features!.map((f) => (
-                          <span
-                            key={f}
-                            className='bg-emerald-50 dark:bg-emerald-900/30 px-2 py-0.5 rounded-md font-semibold text-[10px] text-emerald-700 dark:text-emerald-300'
+                .map((pkg) => {
+                  const isVisibleOnHome = pkg.showOnHome !== false
+                  return (
+                    <div
+                      key={pkg.id}
+                      className={`bg-white dark:bg-zinc-800 shadow-sm p-4 border rounded-2xl transition-all ${
+                        isVisibleOnHome
+                          ? 'border-zinc-100 dark:border-zinc-700'
+                          : 'border-zinc-200/80 dark:border-zinc-700/60 opacity-75'
+                      }`}
+                    >
+                      <div className='flex justify-between items-start gap-2 mb-2'>
+                        <h4 className='font-bold text-zinc-900 dark:text-white leading-snug'>
+                          {pkg.name}
+                        </h4>
+                        <div className='flex items-center gap-1.5 shrink-0'>
+                          {/* Tombol On/Off Tampil di Beranda */}
+                          <button
+                            type='button'
+                            disabled={togglingId === pkg.id}
+                            onClick={() => toggleShowOnHome(pkg)}
+                            title={
+                              isVisibleOnHome
+                                ? 'Tampil di Beranda (Klik untuk sembunyikan)'
+                                : 'Disembunyikan dari Beranda (Klik untuk tampilkan)'
+                            }
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-extrabold text-[10px] transition-all cursor-pointer ${
+                              isVisibleOnHome
+                                ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-900/40 dark:text-emerald-300'
+                                : 'bg-zinc-200 text-zinc-500 hover:bg-zinc-300 dark:bg-zinc-700 dark:text-zinc-400'
+                            }`}
                           >
-                            {f}
+                            {isVisibleOnHome ? (
+                              <svg
+                                width='12'
+                                height='12'
+                                viewBox='0 0 24 24'
+                                fill='none'
+                                stroke='currentColor'
+                                strokeWidth='2.5'
+                                strokeLinecap='round'
+                                strokeLinejoin='round'
+                              >
+                                <path d='M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z' />
+                                <circle cx='12' cy='12' r='3' />
+                              </svg>
+                            ) : (
+                              <svg
+                                width='12'
+                                height='12'
+                                viewBox='0 0 24 24'
+                                fill='none'
+                                stroke='currentColor'
+                                strokeWidth='2.5'
+                                strokeLinecap='round'
+                                strokeLinejoin='round'
+                              >
+                                <path d='M9.88 9.88a3 3 0 1 0 4.24 4.24' />
+                                <path d='M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68' />
+                                <path d='M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61' />
+                                <line x1='2' y1='2' x2='22' y2='22' />
+                              </svg>
+                            )}
+                            <span>{isVisibleOnHome ? 'ON' : 'OFF'}</span>
+                          </button>
+
+                          <span className='bg-zinc-100 dark:bg-zinc-700 px-2 py-0.5 rounded-full font-bold text-[10px] text-zinc-500'>
+                            {pkg.variant}
                           </span>
-                        ))}
+                        </div>
                       </div>
-                    )}
-                    <div className='flex gap-2 mt-4'>
-                      <button
-                        onClick={() => {
-                          setEditingPkg(pkg)
-                          setShowPkgModal(true)
-                        }}
-                        className='flex-1 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-700 dark:hover:bg-zinc-600 py-1.5 rounded-lg font-bold text-zinc-600 dark:text-zinc-300 text-xs transition-colors'
-                      >
-                        Edit
-                      </button>
-                      <button
-                        onClick={() => deletePackage(pkg.id)}
-                        className='bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:hover:bg-red-900/40 px-3 py-1.5 rounded-lg font-bold text-red-500 text-xs transition-colors'
-                      >
-                        Del
-                      </button>
+
+                      <div className='flex justify-between text-zinc-500 text-sm'>
+                        <span>Nominal:</span>
+                        <span className='font-medium text-emerald-600 dark:text-emerald-400'>
+                          Rp {Number(pkg.nominal).toLocaleString('id-ID')}
+                        </span>
+                      </div>
+
+                      {(pkg.features?.length || 0) > 0 && (
+                        <div className='flex flex-wrap gap-1 mt-2'>
+                          {pkg.features!.map((f) => (
+                            <span
+                              key={f}
+                              className='bg-emerald-50 dark:bg-emerald-900/30 px-2 py-0.5 rounded-md font-semibold text-[10px] text-emerald-700 dark:text-emerald-300'
+                            >
+                              {f}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className='flex gap-2 mt-4'>
+                        <button
+                          onClick={() => {
+                            setEditingPkg(pkg)
+                            setShowPkgModal(true)
+                          }}
+                          className='flex-1 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-700 dark:hover:bg-zinc-600 py-1.5 rounded-lg font-bold text-zinc-600 dark:text-zinc-300 text-xs transition-colors cursor-pointer'
+                        >
+                          Edit
+                        </button>
+                        <button
+                          onClick={() => deletePackage(pkg.id)}
+                          className='bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:hover:bg-red-900/40 px-3 py-1.5 rounded-lg font-bold text-red-500 text-xs transition-colors cursor-pointer'
+                        >
+                          Del
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  )
+                })}
             </div>
 
             <button
@@ -364,10 +473,11 @@ export const PackageKanban = ({ onBack }: { onBack: () => void }) => {
                   features: ['Immersive'],
                   badge: '',
                   popular: false,
+                  showOnHome: true,
                 })
                 setShowPkgModal(true)
               }}
-              className='mt-4 py-3 border-2 border-zinc-200 hover:border-zinc-300 dark:border-zinc-700 dark:hover:border-zinc-600 border-dashed rounded-2xl font-bold text-zinc-400 hover:text-zinc-500 dark:hover:text-zinc-400 dark:text-zinc-500 text-sm transition-colors'
+              className='mt-4 py-3 border-2 border-zinc-200 hover:border-zinc-300 dark:border-zinc-700 dark:hover:border-zinc-600 border-dashed rounded-2xl font-bold text-zinc-400 hover:text-zinc-500 dark:hover:text-zinc-400 dark:text-zinc-500 text-sm transition-colors cursor-pointer'
             >
               + Tambah Paket
             </button>
@@ -456,7 +566,10 @@ function PackageEditorModal({
   onSave: (p: TicketPackage) => void
   onClose: () => void
 }) {
-  const [data, setData] = useState<TicketPackage>(pkg)
+  const [data, setData] = useState<TicketPackage>({
+    ...pkg,
+    showOnHome: pkg.showOnHome !== false,
+  })
   const [newFeatureInput, setNewFeatureInput] = useState('')
   const [isDifferentDisplay, setIsDifferentDisplay] = useState(
     pkg.nominal !== '' &&
@@ -529,7 +642,7 @@ function PackageEditorModal({
             />
           </div>
 
-          <div className='grid grid-cols-1 sm:grid-cols-2 gap-3'>
+          <div className='gap-3 grid grid-cols-1 sm:grid-cols-2'>
             <div>
               <label className='block mb-1.5 font-bold text-zinc-500 text-xs uppercase'>
                 Variant
@@ -567,7 +680,7 @@ function PackageEditorModal({
               Fasilitas / Fitur Paket
             </label>
             <div className='space-y-3 bg-zinc-50 dark:bg-zinc-800 p-3.5 rounded-xl'>
-              <div className='grid grid-cols-2 gap-2'>
+              <div className='gap-2 grid grid-cols-2'>
                 {allFeatureOptions.map((feat) => {
                   const isChecked = (data.features || []).includes(feat)
                   return (
@@ -621,6 +734,20 @@ function PackageEditorModal({
           </div>
 
           <div className='flex flex-wrap items-center gap-5'>
+            <label className='flex items-center gap-2 cursor-pointer'>
+              <input
+                type='checkbox'
+                checked={data.showOnHome !== false}
+                onChange={(e) =>
+                  setData({ ...data, showOnHome: e.target.checked })
+                }
+                className='border-zinc-300 rounded focus:ring-emerald-500 w-5 h-5 text-emerald-500'
+              />
+              <span className='font-bold text-zinc-700 dark:text-zinc-300 text-sm'>
+                Tampilkan di Beranda
+              </span>
+            </label>
+
             <label className='flex items-center gap-2 cursor-pointer'>
               <input
                 type='checkbox'

@@ -5,7 +5,7 @@ import { upsertSalesToDB } from '../lib/supabase'
 const Navigation = ({
   activePage,
 }: {
-  activePage: 'input' | 'history' | 'dashboard' | 'settings' | 'ticket'
+  activePage: 'outing' | 'input' | 'history' | 'dashboard' | 'settings' | 'ticket'
 }) => {
   const [cashierName, setCashierName] = useState('-')
   const [scrolled, setScrolled] = useState(false)
@@ -110,7 +110,7 @@ const Navigation = ({
   }
 
   const navItemClass = (page: string) =>
-    `flex flex-col items-center gap-1 px-4 py-2 rounded-2xl transition-all duration-300 relative group cursor-pointer ${
+    `flex flex-col items-center gap-1 px-3.5 md:px-4 py-2 rounded-2xl transition-all duration-300 relative group cursor-pointer ${
       activePage === page
         ? 'text-emerald-700 dark:text-emerald-300 font-extrabold bg-emerald-100 dark:bg-emerald-900/40 shadow-emerald-500/20 shadow-lg scale-105'
         : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800'
@@ -163,9 +163,34 @@ const Navigation = ({
         </div>
       </header>
 
-      {/* Floating Bottom Dock for Mobile Navigation */}
+      {/* Floating Bottom Dock for Mobile & Desktop Navigation */}
       <nav className='bottom-0 md:bottom-6 left-0 md:left-1/2 z-50 fixed flex justify-around md:justify-center items-center gap-0 md:gap-1 bg-white/90 md:bg-transparent md:dark:bg-transparent dark:bg-zinc-900/95 md:shadow-2xl md:dark:shadow-black/60 md:shadow-zinc-900/20 md:backdrop-blur-xl md:px-2 py-3 md:py-2 md:border border-zinc-200 md:border-white/40 md:dark:border-zinc-700 dark:border-zinc-800 border-t md:border-t-0 md:rounded-4xl w-full md:w-auto md:-translate-x-1/2 md:glass'>
-        <a href='/cashier' className={navItemClass('input')}>
+        <a
+          href='/cashier/outing'
+          className={navItemClass('outing')}
+          title='Jadwal Outing'
+        >
+          <svg
+            width='24'
+            height='24'
+            viewBox='0 0 24 24'
+            fill='none'
+            stroke='currentColor'
+            strokeWidth='2.5'
+            strokeLinecap='round'
+            strokeLinejoin='round'
+          >
+            <rect x='3' y='4' width='18' height='18' rx='2' ry='2' />
+            <line x1='16' y1='2' x2='16' y2='6' />
+            <line x1='8' y1='2' x2='8' y2='6' />
+            <line x1='3' y1='10' x2='21' y2='10' />
+          </svg>
+        </a>
+        <a
+          href='/cashier'
+          className={navItemClass('input')}
+          title='Input Kasir'
+        >
           <svg
             width='24'
             height='24'
@@ -181,7 +206,11 @@ const Navigation = ({
             <line x1='8' y1='12' x2='16' y2='12' />
           </svg>
         </a>
-        <a href='/cashier/ticket' className={navItemClass('ticket')}>
+        <a
+          href='/cashier/ticket'
+          className={navItemClass('ticket')}
+          title='Tiket Online'
+        >
           <svg
             width='24'
             height='24'
@@ -199,7 +228,11 @@ const Navigation = ({
             <path d='M15 15h.01' />
           </svg>
         </a>
-        <a href='/cashier/history' className={navItemClass('history')}>
+        <a
+          href='/cashier/history'
+          className={navItemClass('history')}
+          title='Riwayat & Rekap'
+        >
           <svg
             width='24'
             height='24'
@@ -213,7 +246,11 @@ const Navigation = ({
             <path d='M12 20v-6M6 20V10M18 20V4' />
           </svg>
         </a>
-        <a href='/cashier/dashboard' className={navItemClass('dashboard')}>
+        <a
+          href='/cashier/dashboard'
+          className={navItemClass('dashboard')}
+          title='Dashboard'
+        >
           <svg
             width='24'
             height='24'
@@ -230,7 +267,11 @@ const Navigation = ({
             <rect x='3' y='14' width='7' height='7' />
           </svg>
         </a>
-        <a href='/cashier/settings' className={navItemClass('settings')}>
+        <a
+          href='/cashier/settings'
+          className={navItemClass('settings')}
+          title='Pengaturan'
+        >
           <svg
             width='24'
             height='24'

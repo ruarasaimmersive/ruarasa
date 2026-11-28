@@ -18,11 +18,22 @@ const getFeatureMeta = (feat: string) => {
   return { label: feat, icon: '🌟' };
 };
 
-let packages = [
+interface PricingPackage {
+  id: string;
+  name: string;
+  price: string;
+  nominal: number;
+  badge: string;
+  popular: boolean;
+  rawFeatures: string[];
+}
+
+let packages: PricingPackage[] = [
   {
     id: 'p_reg_35',
     name: 'Tiket Immersive',
     price: '35.000',
+    nominal: 35000,
     badge: '',
     popular: false,
     rawFeatures: ['Immersive'],
@@ -31,6 +42,7 @@ let packages = [
     id: 'p_reg_40',
     name: 'Bundling Nirwana',
     price: '40.000',
+    nominal: 40000,
     badge: '🏊 Berenang',
     popular: false,
     rawFeatures: ['Immersive', 'Nirwana Waterpark'],
@@ -39,6 +51,7 @@ let packages = [
     id: 'p_reg_45',
     name: 'Bundling Ruarasa',
     price: '45.000',
+    nominal: 45000,
     badge: '🎈 Kid Zone + Photobooth',
     popular: false,
     rawFeatures: ['Immersive', 'Photobooth', 'Kids Zone'],
@@ -47,6 +60,7 @@ let packages = [
     id: 'p_reg_55',
     name: 'Tiket All In',
     price: '55.000',
+    nominal: 55000,
     badge: '🔥 Paket Complete',
     popular: true,
     rawFeatures: ['Immersive', 'Photobooth', 'Kids Zone', 'Nirwana Waterpark'],
@@ -56,22 +70,28 @@ let packages = [
 try {
   const dbRows = await getTicketPackagesFromDB();
   const regulerRows = (dbRows || []).filter(
-    (row) => row.group_id === 'g_reguler' || row.variant === 'REGULER'
+    (row) =>
+      (row.group_id === 'g_reguler' || row.variant === 'REGULER') &&
+      row.show_on_home !== false
   );
 
   if (regulerRows.length > 0) {
     packages = regulerRows.map((row: any) => {
       const feats: string[] = Array.isArray(row.features) ? row.features : ['Immersive'];
+      const lowerName = String(row.name || '').toLowerCase();
       const isPopular =
         typeof row.popular === 'boolean'
           ? row.popular
-          : row.id === 'p_reg_55' || row.name.toLowerCase().includes('all in');
+          : row.id === 'p_reg_55' ||
+            lowerName.includes('all in (5') ||
+            lowerName === 'tiket all in';
 
       return {
         id: row.id,
         name: row.name,
         price: Number(row.nominal).toLocaleString('id-ID'),
-        badge: row.badge || '',
+        nominal: Number(row.nominal) || 0,
+        badge: row.badge || (isPopular ? '⭐ Terlengkap' : ''),
         popular: isPopular,
         rawFeatures: feats,
       };
@@ -89,6 +109,8 @@ const allUniqueFeatures = Array.from(
       .filter((f) => f.toLowerCase() !== 'event')
   )
 );
+
+const hasManyPackages = packages.length > 4;
 ---
 
 <!-- PRICING SECTION: Comparison Table -->
@@ -96,65 +118,123 @@ const allUniqueFeatures = Array.from(
   <div class="mx-auto px-4 sm:px-6 max-w-7xl">
     
     <!-- Section Header -->
-    <div class="mb-12 md:mb-16 text-center">
-      <span class="inline-block bg-sky-100 mb-3 px-3 py-1 border border-sky-200 rounded-full font-bold text-sky-700 text-xs uppercase tracking-widest">
+    <div class="mb-10 md:mb-14 text-center">
+      <span class="inline-block bg-sky-100 mb-3 px-3.5 py-1 border border-sky-200 rounded-full font-bold text-sky-700 text-xs uppercase tracking-widest">
         Daftar Paket Tiket
       </span>
-      <h2 class="mb-3 font-black text-zinc-900 text-3xl md:text-4xl">Pilihan Tiket & Perbandingan Fasilitas</h2>
-      <p class="font-medium text-zinc-600 text-base md:text-lg">Bandingkan fasilitas wahana dan temukan paket liburan terbaik untukmu!</p>
+      <h2 class="mb-3 font-black text-zinc-900 text-3xl md:text-4xl tracking-tight">
+        Pilihan Tiket &amp; Perbandingan Fasilitas
+      </h2>
+      <p class="mx-auto max-w-2xl font-medium text-zinc-600 text-sm md:text-lg">
+        Bandingkan fasilitas wahana dan temukan paket liburan terbaik untukmu!
+      </p>
     </div>
 
+    <!-- Scroll Hint & Controls (Desktop/Tablet when > 4 packages) -->
+    {hasManyPackages && (
+      <div class="hidden md:flex justify-between items-center gap-4 mb-3 px-1">
+        <p class="flex items-center gap-2 font-semibold text-zinc-500 text-xs">
+          <span class="inline-block bg-sky-500 rounded-full w-2 h-2 animate-pulse"></span>
+          Geser tabel ke samping untuk melihat semua {packages.length} pilihan paket
+        </p>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            id="pricing-scroll-left"
+            aria-label="Geser paket ke kiri"
+            class="flex justify-center items-center bg-white hover:bg-zinc-900 shadow-sm border border-zinc-200 hover:border-zinc-900 rounded-full w-9 h-9 font-bold text-zinc-700 hover:text-white transition-colors cursor-pointer"
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            id="pricing-scroll-right"
+            aria-label="Geser paket ke kanan"
+            class="flex justify-center items-center bg-white hover:bg-zinc-900 shadow-sm border border-zinc-200 hover:border-zinc-900 rounded-full w-9 h-9 font-bold text-zinc-700 hover:text-white transition-colors cursor-pointer"
+          >
+            ›
+          </button>
+        </div>
+      </div>
+    )}
+
     <!-- COMPARISON TABLE (Desktop & Tablet) -->
-    <div class="hidden md:block bg-white shadow-xl shadow-zinc-200/50 mb-12 border border-zinc-200 rounded-3xl overflow-hidden">
-      <div class="overflow-x-auto">
+    <div class="hidden md:block relative bg-white shadow-xl shadow-zinc-200/60 mb-12 border border-zinc-200/90 rounded-3xl overflow-hidden">
+      <div id="pricing-table-scroll" class="overflow-x-auto scroll-smooth">
         <table class="w-full text-left border-collapse">
           <thead>
             <tr class="bg-zinc-900 text-white">
-              <th class="p-6 w-1/4 font-extrabold text-sm uppercase align-middle tracking-wider">
+              <th class="left-0 z-20 sticky bg-zinc-900 shadow-[4px_0_12px_-4px_rgba(0,0,0,0.35)] p-5 lg:p-6 min-w-[220px] lg:min-w-[250px] font-extrabold text-xs lg:text-sm uppercase align-middle tracking-wider">
                 Fasilitas Wahana
               </th>
               {packages.map((pkg) => (
-                <th class={`p-6 text-center align-top ${pkg.popular ? 'bg-sky-600 text-white' : ''}`}>
-                  <div class="flex flex-col justify-between items-center min-h-27.5">
-                    <div class="flex justify-center items-center h-12 font-black text-base md:text-lg text-center leading-tight">
-                      {pkg.name}
-                    </div>
-                    <div class="mt-1 font-extrabold text-2xl">
-                      Rp {pkg.price}
-                    </div>
-                    <div class="flex justify-center items-center mt-2 h-6">
+                <th
+                  class={`p-4 lg:p-5 min-w-[152px] lg:min-w-[168px] text-center align-top border-l border-white/10 transition-colors ${
+                    pkg.popular
+                      ? 'bg-gradient-to-b from-sky-500 to-sky-600 text-white'
+                      : 'bg-zinc-900 text-white'
+                  }`}
+                >
+                  <div class="flex flex-col justify-between items-center min-h-[118px]">
+                    <div class="flex justify-center items-center h-5">
                       {pkg.badge ? (
-                        <span class={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold ${pkg.popular ? 'bg-white/20 text-white' : 'bg-sky-100 text-sky-800'}`}>
+                        <span
+                          class={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-extrabold tracking-wide whitespace-nowrap ${
+                            pkg.popular
+                              ? 'bg-white text-sky-700 shadow-sm'
+                              : 'bg-white/15 text-sky-200'
+                          }`}
+                        >
                           {pkg.badge}
                         </span>
-                      ) : null}
+                      ) : (
+                        <span class="text-[10px] text-zinc-500 uppercase tracking-wider">
+                          {pkg.rawFeatures.length} Wahana
+                        </span>
+                      )}
+                    </div>
+
+                    <div class="flex justify-center items-center my-2 min-h-[40px] font-extrabold text-sm lg:text-[15px] text-center leading-snug">
+                      {pkg.name}
+                    </div>
+
+                    <div class="font-black text-lg lg:text-xl tracking-tight whitespace-nowrap">
+                      Rp {pkg.price}
                     </div>
                   </div>
                 </th>
               ))}
             </tr>
           </thead>
+
           <tbody class="divide-y divide-zinc-100">
             {allUniqueFeatures.map((featKey) => {
               const meta = getFeatureMeta(featKey);
               return (
-                <tr class="hover:bg-sky-50/40 transition-colors">
-                  <td class="p-5 font-bold text-zinc-800 text-sm">
-                    <span class="mr-2">{meta.icon}</span> {meta.label}
+                <tr class="group hover:bg-sky-50/50 transition-colors">
+                  <td class="left-0 z-10 sticky bg-white group-hover:bg-sky-50/95 shadow-[4px_0_12px_-6px_rgba(0,0,0,0.08)] p-4 lg:p-5 font-bold text-zinc-800 text-xs lg:text-sm transition-colors">
+                    <div class="flex items-center gap-2.5">
+                      <span class="shrink-0 text-base">{meta.icon}</span>
+                      <span class="leading-snug">{meta.label}</span>
+                    </div>
                   </td>
                   {packages.map((pkg) => {
                     const hasFeature = pkg.rawFeatures.some(
                       (f) => f.toLowerCase() === featKey.toLowerCase()
                     );
                     return (
-                      <td class={`p-5 text-center ${pkg.popular ? 'bg-sky-50/20' : ''}`}>
+                      <td
+                        class={`p-4 lg:p-5 text-center border-l border-zinc-100 ${
+                          pkg.popular ? 'bg-sky-50/35' : ''
+                        }`}
+                      >
                         {hasFeature ? (
-                          <span class="inline-flex justify-center items-center bg-emerald-500 shadow-sm rounded-full w-7 h-7 font-bold text-white text-sm">
+                          <span class="inline-flex justify-center items-center bg-emerald-500 shadow-sm shadow-emerald-500/20 rounded-full w-7 h-7 font-bold text-white text-sm">
                             ✓
                           </span>
                         ) : (
                           <span class="inline-flex justify-center items-center rounded-full w-7 h-7 font-semibold text-zinc-300 text-sm">
-                            -
+                            —
                           </span>
                         )}
                       </td>
@@ -164,20 +244,27 @@ const allUniqueFeatures = Array.from(
               );
             })}
           </tbody>
+
           <tfoot>
             <tr class="bg-zinc-50 border-zinc-200 border-t">
-              <td class="p-6 font-bold text-zinc-500 text-xs">OPSI PESANAN</td>
+              <td class="left-0 z-10 sticky bg-zinc-50 shadow-[4px_0_12px_-6px_rgba(0,0,0,0.08)] p-4 lg:p-5 font-extrabold text-zinc-500 text-xs uppercase tracking-wider">
+                Opsi Pesanan
+              </td>
               {packages.map((pkg) => (
-                <td class="p-5 text-center">
+                <td
+                  class={`p-3.5 lg:p-4 text-center border-l border-zinc-200/70 ${
+                    pkg.popular ? 'bg-sky-50/50' : ''
+                  }`}
+                >
                   <a
                     href="/ticket"
-                    class={`inline-block w-full py-3 px-4 rounded-xl font-bold text-xs md:text-sm text-center transition-all ${
+                    class={`inline-flex justify-center items-center w-full py-2.5 px-3 rounded-xl font-extrabold text-xs text-center whitespace-nowrap transition-all ${
                       pkg.popular
-                        ? 'bg-sky-600 hover:bg-sky-700 text-white shadow-lg shadow-sky-500/25 hover:-translate-y-0.5'
+                        ? 'bg-sky-600 hover:bg-sky-700 text-white shadow-md shadow-sky-500/25 hover:-translate-y-0.5'
                         : 'bg-zinc-900 hover:bg-zinc-800 text-white hover:-translate-y-0.5'
                     }`}
                   >
-                    Pesan Tiket →
+                    Pesan
                   </a>
                 </td>
               ))}
@@ -188,40 +275,129 @@ const allUniqueFeatures = Array.from(
     </div>
 
     <!-- CARDS LAYOUT (Mobile View) -->
-    <div class="md:hidden space-y-4 mb-12">
-      {packages.map((pkg) => (
-        <div class={`bg-white p-5 rounded-2xl border-2 transition-all ${pkg.popular ? 'border-sky-500 shadow-lg' : 'border-zinc-200 shadow-sm'}`}>
-          <div class="flex justify-between items-start mb-3">
-            <div>
-              <h3 class="font-extrabold text-zinc-900 text-lg">{pkg.name}</h3>
-              {pkg.badge && <span class="bg-sky-100 px-2 py-0.5 rounded-full font-bold text-[10px] text-sky-700">{pkg.badge}</span>}
-            </div>
-            <div class="font-black text-sky-600 text-xl">Rp {pkg.price}</div>
-          </div>
-          <div class="my-3 border-zinc-100 border-t"></div>
-          <ul class="space-y-2 mb-4 font-medium text-zinc-700 text-xs">
-            {allUniqueFeatures.map((featKey) => {
-              const meta = getFeatureMeta(featKey);
-              const hasFeature = pkg.rawFeatures.some(
-                (f) => f.toLowerCase() === featKey.toLowerCase()
-              );
-              return (
-                <li class="flex items-center gap-2">
-                  <span class={hasFeature ? 'text-emerald-500 font-bold' : 'text-zinc-300'}>
-                    {hasFeature ? '✓' : '✗'}
-                  </span>
-                  <span class={hasFeature ? 'text-zinc-800 font-semibold' : 'text-zinc-400 line-through'}>
-                    {meta.icon} {meta.label}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-          <a href="/ticket" class={`block w-full py-2.5 rounded-xl font-bold text-xs text-center ${pkg.popular ? 'bg-sky-600 text-white' : 'bg-zinc-900 text-white'}`}>
-            Pesan Tiket Sekarang →
-          </a>
+    <div class="md:hidden mb-12">
+      {/* Quick Filter Pills on Mobile */}
+      {packages.length > 4 && (
+        <div class="flex gap-2 mb-4 pb-1 overflow-x-auto no-scrollbar" id="mobile-pricing-filters">
+          <button
+            type="button"
+            data-filter="all"
+            class="mobile-filter-btn bg-zinc-900 px-3.5 py-1.5 rounded-full font-bold text-white text-xs whitespace-nowrap transition-colors cursor-pointer"
+          >
+            Semua Paket ({packages.length})
+          </button>
+          <button
+            type="button"
+            data-filter="bundling"
+            class="mobile-filter-btn bg-white px-3.5 py-1.5 border border-zinc-200 rounded-full font-bold text-zinc-700 text-xs whitespace-nowrap transition-colors cursor-pointer"
+          >
+            Bundling (3+ Wahana)
+          </button>
+          <button
+            type="button"
+            data-filter="hemat"
+            class="mobile-filter-btn bg-white px-3.5 py-1.5 border border-zinc-200 rounded-full font-bold text-zinc-700 text-xs whitespace-nowrap transition-colors cursor-pointer"
+          >
+            Hemat (1–2 Wahana)
+          </button>
         </div>
-      ))}
+      )}
+
+      <div class="space-y-4" id="mobile-pricing-cards">
+        {packages.map((pkg) => {
+          const activeFeatureCount = allUniqueFeatures.filter((featKey) =>
+            pkg.rawFeatures.some((f) => f.toLowerCase() === featKey.toLowerCase())
+          ).length;
+          const category = activeFeatureCount >= 3 ? 'bundling' : 'hemat';
+
+          return (
+            <div
+              data-category={category}
+              class={`mobile-pricing-card relative bg-white p-5 rounded-2xl border-2 transition-all ${
+                pkg.popular
+                  ? 'border-sky-500 shadow-lg shadow-sky-500/10'
+                  : 'border-zinc-200/90 shadow-sm'
+              }`}
+            >
+              <div class="flex justify-between items-start gap-3 mb-3">
+                <div>
+                  <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                    {pkg.badge && (
+                      <span
+                        class={`px-2.5 py-0.5 rounded-full font-extrabold text-[10px] ${
+                          pkg.popular
+                            ? 'bg-sky-600 text-white'
+                            : 'bg-sky-100 text-sky-800'
+                        }`}
+                      >
+                        {pkg.badge}
+                      </span>
+                    )}
+                    <span class="bg-zinc-100 px-2 py-0.5 rounded-full font-bold text-[10px] text-zinc-600">
+                      {activeFeatureCount} Wahana
+                    </span>
+                  </div>
+                  <h3 class="font-black text-zinc-900 text-lg leading-snug">
+                    {pkg.name}
+                  </h3>
+                </div>
+                <div class="shrink-0 text-right">
+                  <span class="block font-bold text-[10px] text-zinc-400 uppercase">
+                    Harga Tiket
+                  </span>
+                  <div class="font-black text-sky-600 text-xl whitespace-nowrap">
+                    Rp {pkg.price}
+                  </div>
+                </div>
+              </div>
+
+              <div class="my-3 border-zinc-100 border-t"></div>
+
+              <ul class="space-y-2 mb-4 font-medium text-xs">
+                {allUniqueFeatures.map((featKey) => {
+                  const meta = getFeatureMeta(featKey);
+                  const hasFeature = pkg.rawFeatures.some(
+                    (f) => f.toLowerCase() === featKey.toLowerCase()
+                  );
+                  return (
+                    <li class="flex items-center gap-2.5">
+                      <span
+                        class={`flex shrink-0 justify-center items-center rounded-full w-4 h-4 font-bold text-[10px] ${
+                          hasFeature
+                            ? 'bg-emerald-500 text-white'
+                            : 'bg-zinc-100 text-zinc-400'
+                        }`}
+                      >
+                        {hasFeature ? '✓' : '—'}
+                      </span>
+                      <span
+                        class={
+                          hasFeature
+                            ? 'text-zinc-800 font-semibold'
+                            : 'text-zinc-400 line-through'
+                        }
+                      >
+                        {meta.icon} {meta.label}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              <a
+                href="/ticket"
+                class={`block w-full py-3 rounded-xl font-extrabold text-xs text-center transition-all ${
+                  pkg.popular
+                    ? 'bg-sky-600 hover:bg-sky-700 text-white shadow-md shadow-sky-500/20'
+                    : 'bg-zinc-900 hover:bg-zinc-800 text-white'
+                }`}
+              >
+                Pesan Tiket Sekarang
+              </a>
+            </div>
+          );
+        })}
+      </div>
     </div>
 
     <!-- EXTRA PACKAGES: Custom Rombongan -->
@@ -260,3 +436,45 @@ const allUniqueFeatures = Array.from(
 
   </div>
 </section>
+
+<script>
+  // Desktop horizontal scroll controls
+  const scrollContainer = document.getElementById('pricing-table-scroll');
+  const btnLeft = document.getElementById('pricing-scroll-left');
+  const btnRight = document.getElementById('pricing-scroll-right');
+
+  if (scrollContainer && btnLeft && btnRight) {
+    btnLeft.addEventListener('click', () => {
+      scrollContainer.scrollBy({ left: -340, behavior: 'smooth' });
+    });
+    btnRight.addEventListener('click', () => {
+      scrollContainer.scrollBy({ left: 340, behavior: 'smooth' });
+    });
+  }
+
+  // Mobile category filter
+  const filterButtons = document.querySelectorAll('.mobile-filter-btn');
+  const mobileCards = document.querySelectorAll('.mobile-pricing-card');
+
+  filterButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const selected = btn.getAttribute('data-filter');
+
+      filterButtons.forEach((b) => {
+        b.classList.remove('bg-zinc-900', 'text-white');
+        b.classList.add('bg-white', 'text-zinc-700', 'border', 'border-zinc-200');
+      });
+      btn.classList.remove('bg-white', 'text-zinc-700', 'border', 'border-zinc-200');
+      btn.classList.add('bg-zinc-900', 'text-white');
+
+      mobileCards.forEach((card) => {
+        const cat = card.getAttribute('data-category');
+        if (selected === 'all' || cat === selected) {
+          (card as HTMLElement).style.display = 'block';
+        } else {
+          (card as HTMLElement).style.display = 'none';
+        }
+      });
+    });
+  });
+</script>

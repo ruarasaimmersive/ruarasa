@@ -158,6 +158,9 @@ export type SupabaseTicketPackage = {
   display_nominal: number
   rules: any[]
   features: string[]
+  badge?: string
+  popular?: boolean
+  show_on_home?: boolean
   sort_order?: number
   is_active?: boolean
 }
