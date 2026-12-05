@@ -124,10 +124,18 @@ export const PrintReceipt: React.FC<PrintReceiptProps> = ({ sales }) => {
   let printedSubtotal = 0
   let printedTotal = 0
 
-  sales.forEach((item: any) => {
+  const getItemOriginalTotal = (item: any) => {
     const isVoucher = item.variant === 'VOUCHER'
-    const originalUnitPrice = isVoucher ? 50000 : item.harga_satuan
-    const originalItemTotal = originalUnitPrice * item.qty
+    if (isVoucher) return 50000 * item.qty
+    const baseTotal = item.harga_satuan * item.qty
+    if (typeof item.display_total === 'number' && item.display_total > baseTotal) {
+      return item.display_total
+    }
+    return baseTotal
+  }
+
+  sales.forEach((item: any) => {
+    const originalItemTotal = getItemOriginalTotal(item)
     printedSubtotal += originalItemTotal
     printedTotal += item.total_harga
   })
@@ -210,8 +218,14 @@ Bayar   : ${uniquePayments.toUpperCase()}`}
 
             const indent = isSingleItem ? '' : '   '
             const isVoucher = item.variant === 'VOUCHER'
-            const displayUnitPrice = isVoucher ? 50000 : item.harga_satuan
-            const displayItemTotal = displayUnitPrice * item.qty
+            const displayItemTotal = getItemOriginalTotal(item)
+            const displayUnitPrice =
+              item.qty > 0
+                ? Math.round(displayItemTotal / item.qty)
+                : isVoucher
+                  ? 50000
+                  : item.harga_satuan
+            const itemDiscount = Math.max(0, displayItemTotal - item.total_harga)
 
             const qtyStr = `${item.qty} x Rp ${displayUnitPrice.toLocaleString('id-ID')}`
             const totalStr = `Rp ${displayItemTotal.toLocaleString('id-ID')}`
@@ -224,6 +238,23 @@ Bayar   : ${uniquePayments.toUpperCase()}`}
               totalStr,
               32,
             )
+            let discountLine = ''
+            if (itemDiscount > 0) {
+              const discountValStr = `-Rp ${itemDiscount.toLocaleString('id-ID')}`
+              const detailedLabel =
+                isVoucher && item.nama_barang
+                  ? `${indent}Disc (${item.nama_barang})`
+                  : `${indent}Diskon`
+              const discountLabel =
+                detailedLabel.length + 1 + discountValStr.length <= 32
+                  ? detailedLabel
+                  : `${indent}Diskon`
+              discountLine = formatReceiptLine(
+                discountLabel,
+                discountValStr,
+                32,
+              )
+            }
             const featureLines = features.length > 1
               ? features.map((feat) => `${indent}- ${feat}`).join('\n')
               : ''
@@ -249,6 +280,7 @@ Bayar   : ${uniquePayments.toUpperCase()}`}
                   }}
                 >
                   {priceLine}
+                  {discountLine ? '\n' + discountLine : ''}
                   {featureLines ? '\n' + featureLines : ''}
                 </pre>
               </div>
