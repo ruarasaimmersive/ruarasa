@@ -5,9 +5,8 @@ import type { TicketPackage, PackageGroup } from './PackageKanban'
 import {
   DEFAULT_PACKAGE_GROUPS as DEFAULT_GROUPS,
   DEFAULT_TICKET_PACKAGES as DEFAULT_PACKAGES,
-  GENERAL_SCRIPT_URL,
 } from '../constants'
-import { getTicketPackagesFromDB } from '../lib/supabase'
+import { getTicketPackagesFromDB, upsertSalesToDB } from '../lib/supabase'
 import { PrintReceipt } from './PrintReceipt'
 import { getPricing } from '../utils/pricing'
 import { TicketPackageSelector } from './cashier/TicketPackageSelector'
@@ -139,11 +138,21 @@ const InputRekap = () => {
 
       return salesList.map((item: any) => {
         const datePrefix = item.tanggal.substring(0, 10)
-        const sameDaySales = allSales
-          .filter((s: any) => s.type === 'IN' && s.tanggal.startsWith(datePrefix))
-          .sort((a: any, b: any) => a.order_id - b.order_id)
+        const sameDayOrderIds = Array.from(
+          new Set(
+            allSales
+              .filter(
+                (s: any) =>
+                  s.type === 'IN' &&
+                  !s.is_deleted &&
+                  s.tanggal.startsWith(datePrefix),
+              )
+              .sort((a: any, b: any) => (a.order_id || 0) - (b.order_id || 0))
+              .map((s: any) => s.order_id),
+          ),
+        )
 
-        const idx = sameDaySales.findIndex((s: any) => s.transaction_id === item.transaction_id)
+        const idx = sameDayOrderIds.indexOf(item.order_id)
         return {
           ...item,
           daily_sequence: idx !== -1 ? idx + 1 : 1,
@@ -161,7 +170,11 @@ const InputRekap = () => {
       const docs = await db.sales.find().exec()
       const unsynced = docs
         .map((d: any) => d.toJSON())
-        .filter((s: any) => !s.is_synced && s.type === 'IN')
+        .filter((s: any) => !s.is_synced && !s.is_deleted && s.type === 'IN')
+        .sort(
+          (a: any, b: any) =>
+            new Date(a.tanggal).getTime() - new Date(b.tanggal).getTime(),
+        )
       const processed = await populateDailySequence(unsynced)
       setUnsyncedSales(processed)
     } catch (err) {
@@ -365,34 +378,71 @@ const InputRekap = () => {
 
         const savedSales: any[] = []
 
+        // Jika Mode Antrean Cetak aktif dan sudah ada item di antrean,
+        // gunakan order_id yang sama agar seluruh item 1 struk tergabung di riwayat
+        let queueOrderId: number | undefined
+        if (isPrintingMode) {
+          const db = await initDB()
+          const existingDocs = await db.sales.find().exec()
+          const existingQueue = existingDocs
+            .map((d: any) => d.toJSON())
+            .filter(
+              (s: any) => !s.is_synced && !s.is_deleted && s.type === 'IN',
+            )
+            .sort(
+              (a: any, b: any) =>
+                new Date(a.tanggal).getTime() - new Date(b.tanggal).getTime(),
+            )
+          if (existingQueue.length > 0 && existingQueue[0].order_id > 0) {
+            queueOrderId = existingQueue[0].order_id
+          }
+        }
+
+        const addSaleOptions = {
+          skipInstantSync: isPrintingMode,
+          ...(queueOrderId ? { orderIdOverride: queueOrderId } : {}),
+        }
+
         if (splitInfo) {
-          const doc1 = await addSale({
-            ...baseSaleData,
-            qty: splitInfo.promoQty,
-            harga_satuan: splitInfo.promoPrice,
-            total_harga: splitInfo.promoPrice * splitInfo.promoQty,
-            display_total: splitInfo.promoDisplay * splitInfo.promoQty,
-          })
+          const doc1 = await addSale(
+            {
+              ...baseSaleData,
+              qty: splitInfo.promoQty,
+              harga_satuan: splitInfo.promoPrice,
+              total_harga: splitInfo.promoPrice * splitInfo.promoQty,
+              display_total: splitInfo.promoDisplay * splitInfo.promoQty,
+            },
+            addSaleOptions,
+          )
           savedSales.push(doc1.toJSON())
 
           if (splitInfo.normalQty > 0) {
-            const doc2 = await addSale({
-              ...baseSaleData,
-              qty: splitInfo.normalQty,
-              harga_satuan: splitInfo.normalPrice,
-              total_harga: splitInfo.normalPrice * splitInfo.normalQty,
-              display_total: splitInfo.normalDisplay * splitInfo.normalQty,
-            })
+            const doc2 = await addSale(
+              {
+                ...baseSaleData,
+                qty: splitInfo.normalQty,
+                harga_satuan: splitInfo.normalPrice,
+                total_harga: splitInfo.normalPrice * splitInfo.normalQty,
+                display_total: splitInfo.normalDisplay * splitInfo.normalQty,
+              },
+              {
+                skipInstantSync: isPrintingMode,
+                orderIdOverride: doc1.order_id,
+              },
+            )
             savedSales.push(doc2.toJSON())
           }
         } else {
-          const doc3 = await addSale({
-            ...baseSaleData,
-            qty: qty,
-            harga_satuan: effectivePrice,
-            total_harga: total,
-            display_total: isImmersiveProduct ? displayTotal : total,
-          })
+          const doc3 = await addSale(
+            {
+              ...baseSaleData,
+              qty: qty,
+              harga_satuan: effectivePrice,
+              total_harga: total,
+              display_total: isImmersiveProduct ? displayTotal : total,
+            },
+            addSaleOptions,
+          )
           savedSales.push(doc3.toJSON())
         }
 
@@ -497,7 +547,11 @@ const InputRekap = () => {
       const docs = await db.sales.find().exec()
       const latestUnsynced = docs
         .map((d: any) => d.toJSON())
-        .filter((s: any) => !s.is_synced && s.type === 'IN')
+        .filter((s: any) => !s.is_synced && !s.is_deleted && s.type === 'IN')
+        .sort(
+          (a: any, b: any) =>
+            new Date(a.tanggal).getTime() - new Date(b.tanggal).getTime(),
+        )
 
       if (latestUnsynced.length === 0) {
         setToastMessage('Tidak ada transaksi untuk dicetak 🖨️')
@@ -510,44 +564,8 @@ const InputRekap = () => {
       const processed = await populateDailySequence(latestUnsynced)
       setUnsyncedSales(processed)
 
-      const payload = {
-        transactions: latestUnsynced
-          .sort(
-            (a: any, b: any) =>
-              new Date(a.tanggal).getTime() - new Date(b.tanggal).getTime(),
-          )
-          .map((t: any) => {
-            const variant = t.variant || '-'
-            const displayTotal = t.display_total ?? t.total_harga
-            return {
-              transaction_id: t.transaction_id,
-              local_id: t.transaction_id,
-              order_id: t.order_id,
-              timestamp: t.tanggal,
-              product: t.nama_barang,
-              quantity: t.qty,
-              total_price: Number(t.total_harga) || 0,
-              display_price: Number(displayTotal) || 0,
-              variant: variant,
-              payment: t.metode_pembayaran || 'CASH',
-              cashier: t.kasir,
-              customer: t.customer_name || '',
-              no_telp: t.nomor_hp || '',
-              is_dp: t.is_dp || false,
-              dp_amount: t.dp_amount || 0,
-              type: t.type || 'IN',
-              notes: t.notes || '',
-              deleted: t.is_deleted || false,
-            }
-          }),
-      }
-
-      const syncPromise = fetch(GENERAL_SCRIPT_URL, {
-        method: 'POST',
-        mode: 'no-cors',
-        body: JSON.stringify(payload),
-      }).catch((err) => {
-        console.error('[handleBatchPrint] Sync fetch failed:', err)
+      const syncPromise = upsertSalesToDB(latestUnsynced).catch((err) => {
+        console.error('[handleBatchPrint] Supabase sync failed:', err)
         throw err
       })
 
@@ -615,7 +633,11 @@ const InputRekap = () => {
       const docs = await db.sales.find().exec()
       const latestUnsynced = docs
         .map((d: any) => d.toJSON())
-        .filter((s: any) => !s.is_synced && s.type === 'IN')
+        .filter((s: any) => !s.is_synced && !s.is_deleted && s.type === 'IN')
+        .sort(
+          (a: any, b: any) =>
+            new Date(a.tanggal).getTime() - new Date(b.tanggal).getTime(),
+        )
 
       if (latestUnsynced.length === 0) {
         setToastMessage('Tidak ada transaksi untuk dibersihkan 🧹')
@@ -625,43 +647,7 @@ const InputRekap = () => {
         return
       }
 
-      const payload = {
-        transactions: latestUnsynced
-          .sort(
-            (a: any, b: any) =>
-              new Date(a.tanggal).getTime() - new Date(b.tanggal).getTime(),
-          )
-          .map((t: any) => {
-            const variant = t.variant || '-'
-            const displayTotal = t.display_total ?? t.total_harga
-            return {
-              transaction_id: t.transaction_id,
-              local_id: t.transaction_id,
-              order_id: t.order_id,
-              timestamp: t.tanggal,
-              product: t.nama_barang,
-              quantity: t.qty,
-              total_price: Number(t.total_harga) || 0,
-              display_price: Number(displayTotal) || 0,
-              variant: variant,
-              payment: t.metode_pembayaran || 'CASH',
-              cashier: t.kasir,
-              customer: t.customer_name || '',
-              no_telp: t.nomor_hp || '',
-              is_dp: t.is_dp || false,
-              dp_amount: t.dp_amount || 0,
-              type: t.type || 'IN',
-              notes: t.notes || '',
-              deleted: t.is_deleted || false,
-            }
-          }),
-      }
-
-      await fetch(GENERAL_SCRIPT_URL, {
-        method: 'POST',
-        mode: 'no-cors',
-        body: JSON.stringify(payload),
-      })
+      await upsertSalesToDB(latestUnsynced)
 
       const ids = latestUnsynced.map((s: any) => s.transaction_id)
       const docsToUpdate = await db.sales

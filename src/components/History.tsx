@@ -26,22 +26,36 @@ const History = () => {
 
   const [printSale, setPrintSale] = useState<any[] | null>(null)
 
-  const handlePrintReceipt = async (saleItem: any) => {
+  const handlePrintReceipt = async (saleInput: any | any[]) => {
     try {
-      const datePrefix = saleItem.tanggal.substring(0, 10)
-      const sameDaySales = sales
-        .filter((s: any) => s.type === 'IN' && s.tanggal.startsWith(datePrefix))
-        .sort((a: any, b: any) => (a.order_id || 0) - (b.order_id || 0))
-      
-      const idx = sameDaySales.findIndex((s: any) => s.transaction_id === saleItem.transaction_id)
+      const items = Array.isArray(saleInput) ? saleInput : [saleInput]
+      if (items.length === 0) return
+
+      const firstItem = items[0]
+      const datePrefix = firstItem.tanggal.substring(0, 10)
+      const sameDayOrderIds = Array.from(
+        new Set(
+          sales
+            .filter(
+              (s: any) =>
+                s.type === 'IN' &&
+                !s.is_deleted &&
+                s.tanggal.startsWith(datePrefix),
+            )
+            .sort((a: any, b: any) => (a.order_id || 0) - (b.order_id || 0))
+            .map((s: any) => s.order_id),
+        ),
+      )
+
+      const idx = sameDayOrderIds.indexOf(firstItem.order_id)
       const dailySeq = idx !== -1 ? idx + 1 : 1
 
-      const printItem = {
-        ...saleItem,
-        daily_sequence: dailySeq
-      }
+      const printItems = items.map((item: any) => ({
+        ...item,
+        daily_sequence: dailySeq,
+      }))
 
-      setPrintSale([printItem])
+      setPrintSale(printItems)
       await new Promise((resolve) => setTimeout(resolve, 300))
       
       const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
@@ -85,7 +99,15 @@ const History = () => {
             <div className='flex items-center gap-2 font-medium text-zinc-500 text-sm'>
               Total:{' '}
               <span className='font-bold text-zinc-900 dark:text-zinc-100'>
-                {sales.length}
+                {
+                  new Set(
+                    sales.map((s) =>
+                      s.type === 'IN' && s.order_id > 0
+                        ? `${s.tanggal.substring(0, 10)}_${s.order_id}`
+                        : s.transaction_id,
+                    ),
+                  ).size
+                }
               </span>
             </div>
           </div>

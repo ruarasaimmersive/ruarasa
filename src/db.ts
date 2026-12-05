@@ -279,34 +279,42 @@ export type ProductDoc = {
 // Helper function to insert data
 export const addSale = async (
   data: Omit<SaleDoc, 'transaction_id' | 'order_id'>,
+  options?: {
+    skipInstantSync?: boolean
+    orderIdOverride?: number
+  },
 ) => {
   const db = await initDB()
 
   const source = 'UMUM'
   const storageKey = 'last_order_id'
 
-  // Get last order_id from DB
-  const lastSale = await db.sales
-    .find()
-    .sort({ order_id: 'desc' })
-    .limit(1)
-    .exec()
-
   let nextId = 0
 
-  // Prioritize DB sequence to handle deletions correctly.
-  // Use LocalStorage/Server Sync ONLY if DB is empty.
-  const lastDBId = lastSale.length > 0 ? lastSale[0].order_id : 0
-  const storedLastId = parseInt(localStorage.getItem(storageKey) || '0')
-
-  if (lastDBId > 0) {
-    nextId = lastDBId + 1
+  if (options?.orderIdOverride && options.orderIdOverride > 0) {
+    nextId = options.orderIdOverride
   } else {
-    nextId = storedLastId + 1
-  }
+    // Get last order_id from DB
+    const lastSale = await db.sales
+      .find()
+      .sort({ order_id: 'desc' })
+      .limit(1)
+      .exec()
 
-  // Persist the new high score
-  localStorage.setItem(storageKey, nextId.toString())
+    // Prioritize DB sequence to handle deletions correctly.
+    // Use LocalStorage/Server Sync ONLY if DB is empty.
+    const lastDBId = lastSale.length > 0 ? lastSale[0].order_id : 0
+    const storedLastId = parseInt(localStorage.getItem(storageKey) || '0')
+
+    if (lastDBId > 0) {
+      nextId = lastDBId + 1
+    } else {
+      nextId = storedLastId + 1
+    }
+
+    // Persist the new high score
+    localStorage.setItem(storageKey, nextId.toString())
+  }
 
   const insertedDoc = await db.sales.insert({
     transaction_id: uuidv4(),
@@ -317,8 +325,12 @@ export const addSale = async (
     ...data,
   })
 
-  // Instant push ke Supabase di background jika online
-  if (typeof navigator !== 'undefined' && navigator.onLine) {
+  // Instant push ke Supabase di background jika online (kecuali saat antrean cetak aktif)
+  if (
+    !options?.skipInstantSync &&
+    typeof navigator !== 'undefined' &&
+    navigator.onLine
+  ) {
     upsertSalesToDB([insertedDoc.toJSON()])
       .then(() => insertedDoc.patch({ is_synced: true }))
       .catch((err) =>
