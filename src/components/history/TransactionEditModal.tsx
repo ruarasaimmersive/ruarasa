@@ -1,25 +1,57 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import type { SaleDoc } from '../../db'
 import { DEFAULT_TICKET_PACKAGES } from '../../constants'
 
 interface TransactionEditModalProps {
-  item: SaleDoc
+  items: SaleDoc[]
   onClose: () => void
   onSave: (updatedItem: SaleDoc) => Promise<void>
-  onDelete: () => void
+  onDeleteItem: (item: SaleDoc) => void
+  onDeleteAll: () => void
 }
 
 export const TransactionEditModal: React.FC<TransactionEditModalProps> = ({
-  item,
+  items,
   onClose,
   onSave,
-  onDelete,
+  onDeleteItem,
+  onDeleteAll,
 }) => {
-  const [localItem, setLocalItem] = useState<SaleDoc>({ ...item })
+  const [selectedIdx, setSelectedIdx] = useState(0)
+  const activeItem = items[selectedIdx] || items[0]
+  const [localItem, setLocalItem] = useState<SaleDoc>({ ...activeItem })
+
+  const availablePackages = useMemo(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('ticket_packages')
+        if (saved) {
+          const parsed = JSON.parse(saved)
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed
+        }
+      } catch {
+        // Fallback to default
+      }
+    }
+    return DEFAULT_TICKET_PACKAGES
+  }, [])
 
   useEffect(() => {
-    setLocalItem({ ...item })
-  }, [item])
+    setSelectedIdx(0)
+    if (items[0]) {
+      setLocalItem({ ...items[0] })
+    }
+  }, [items])
+
+  useEffect(() => {
+    if (activeItem) {
+      setLocalItem({ ...activeItem })
+    }
+  }, [selectedIdx, activeItem])
+
+  if (!activeItem) return null
+
+  const isGrouped = items.length > 1
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -33,17 +65,55 @@ export const TransactionEditModal: React.FC<TransactionEditModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className='bg-white dark:bg-zinc-900 shadow-2xl p-6 border border-zinc-200 dark:border-zinc-700 rounded-4xl w-full max-w-sm scale-100 animate-in duration-300 zoom-in-95'
+        className='bg-white dark:bg-zinc-900 shadow-2xl p-6 border border-zinc-200 dark:border-zinc-700 rounded-4xl w-full max-w-md max-h-[90vh] overflow-y-auto scale-100 animate-in duration-300 zoom-in-95'
       >
-        <div className='flex justify-between items-center mb-6'>
-          <h3 className='font-bold text-xl'>Edit Transaksi</h3>
+        <div className='flex justify-between items-center mb-5'>
+          <div>
+            <h3 className='font-bold text-xl'>
+              Edit Transaksi {activeItem.order_id ? `#${activeItem.order_id}` : ''}
+            </h3>
+            {isGrouped && (
+              <p className='text-zinc-400 text-xs mt-0.5'>
+                Pilih item yang ingin diubah atau dihapus
+              </p>
+            )}
+          </div>
           <button
+            type='button'
             onClick={onClose}
             className='flex justify-center items-center bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 rounded-full w-8 h-8 transition-colors cursor-pointer'
           >
             ✕
           </button>
         </div>
+
+        {/* Item switcher for grouped orders */}
+        {isGrouped && (
+          <div className='flex flex-col gap-1.5 bg-zinc-50 dark:bg-zinc-800/60 mb-5 p-2 rounded-2xl border border-zinc-100 dark:border-zinc-800'>
+            {items.map((it, idx) => {
+              const isSelected = idx === selectedIdx
+              return (
+                <button
+                  key={it.transaction_id}
+                  type='button'
+                  onClick={() => setSelectedIdx(idx)}
+                  className={`flex justify-between items-center px-3 py-2 rounded-xl text-left text-xs font-bold transition-all cursor-pointer ${
+                    isSelected
+                      ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 shadow-sm'
+                      : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  }`}
+                >
+                  <span className='truncate pr-2'>
+                    {idx + 1}. {it.nama_barang} ({it.qty}x)
+                  </span>
+                  <span className='shrink-0'>
+                    Rp {it.total_harga.toLocaleString('id-ID')}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className='space-y-4'>
           {localItem.type === 'OUT' ? (
@@ -83,32 +153,23 @@ export const TransactionEditModal: React.FC<TransactionEditModalProps> = ({
               </div>
             </>
           ) : (
-            // --- PRODUCT/DP EDIT FORM ---
+            // --- PRODUCT EDIT FORM ---
             <>
               <div>
                 <label className='block mb-1 pl-3 font-bold text-zinc-400 text-xs'>
-                  PRODUK
+                  NAMA PAKET / ITEM
                 </label>
-                <div className='relative'>
-                  <select
-                    className='bg-zinc-50 dark:bg-zinc-800 p-4 border-transparent rounded-xl outline-none ring-emerald-500/50 focus:ring-2 w-full font-bold text-lg appearance-none'
-                    value={localItem.nama_barang}
-                    onChange={(e) =>
-                      setLocalItem({
-                        ...localItem,
-                        nama_barang: e.target.value,
-                      })
-                    }
-                  >
-                    <option value='Immersive Edupark'>Immersive Edupark</option>
-                    <option value='Immersive Edupark (Hemat)'>
-                      Immersive Edupark (Hemat)
-                    </option>
-                  </select>
-                  <div className='top-1/2 right-4 absolute text-zinc-400 -translate-y-1/2 pointer-events-none'>
-                    ▼
-                  </div>
-                </div>
+                <input
+                  type='text'
+                  className='bg-zinc-50 dark:bg-zinc-800 p-3.5 rounded-xl outline-none ring-emerald-500/50 focus:ring-2 w-full font-bold text-base'
+                  value={localItem.nama_barang}
+                  onChange={(e) =>
+                    setLocalItem({
+                      ...localItem,
+                      nama_barang: e.target.value,
+                    })
+                  }
+                />
               </div>
 
               <div className='gap-4 grid grid-cols-2'>
@@ -119,12 +180,12 @@ export const TransactionEditModal: React.FC<TransactionEditModalProps> = ({
                   <input
                     type='number'
                     min='1'
-                    className='bg-zinc-50 dark:bg-zinc-800 p-4 rounded-xl outline-none w-full font-bold text-lg text-center'
+                    className='bg-zinc-50 dark:bg-zinc-800 p-3.5 rounded-xl outline-none w-full font-bold text-lg text-center'
                     value={localItem.qty}
                     onChange={(e) =>
                       setLocalItem({
                         ...localItem,
-                        qty: Number(e.target.value),
+                        qty: Math.max(1, Number(e.target.value)),
                       })
                     }
                   />
@@ -134,7 +195,7 @@ export const TransactionEditModal: React.FC<TransactionEditModalProps> = ({
                     METODE
                   </label>
                   <select
-                    className='bg-zinc-50 dark:bg-zinc-800 p-4 rounded-xl outline-none w-full font-bold text-lg text-center appearance-none'
+                    className='bg-zinc-50 dark:bg-zinc-800 p-3.5 rounded-xl outline-none w-full font-bold text-lg text-center appearance-none'
                     value={localItem.metode_pembayaran}
                     onChange={(e) =>
                       setLocalItem({
@@ -152,15 +213,16 @@ export const TransactionEditModal: React.FC<TransactionEditModalProps> = ({
 
               <div>
                 <label className='block mb-1 pl-3 font-bold text-zinc-400 text-xs'>
-                  VARIANT
+                  PILIH PAKET / VARIANT
                 </label>
-                <div className='gap-2 grid grid-cols-2 md:grid-cols-4'>
-                  {DEFAULT_TICKET_PACKAGES.map((v) => {
+                <div className='gap-2 grid grid-cols-2 sm:grid-cols-3'>
+                  {availablePackages.map((v: any) => {
                     const currentVariant =
                       localItem.variant || localItem.notes || ''
                     const isActive =
+                      localItem.nama_barang === v.name &&
                       currentVariant === v.variant &&
-                      localItem.harga_satuan === v.nominal
+                      localItem.harga_satuan === Number(v.nominal)
                     return (
                       <button
                         key={v.id}
@@ -168,18 +230,22 @@ export const TransactionEditModal: React.FC<TransactionEditModalProps> = ({
                         onClick={() =>
                           setLocalItem({
                             ...localItem,
+                            nama_barang: v.name,
                             variant: v.variant,
                             notes: v.variant,
-                            harga_satuan: v.nominal,
+                            harga_satuan: Number(v.nominal),
                           })
                         }
-                        className={`py-2 px-1 rounded-xl border-2 font-bold text-[10px] transition-all cursor-pointer ${
+                        className={`py-2 px-2 rounded-xl border-2 font-bold text-[10px] leading-tight transition-all cursor-pointer ${
                           isActive
-                            ? 'bg-zinc-800 dark:bg-zinc-100 text-white dark:text-zinc-900 border-zinc-800 dark:border-zinc-100 shadow-md scale-105'
-                            : 'bg-zinc-50 dark:bg-zinc-800/50 border-transparent text-zinc-400 hover:text-zinc-600'
+                            ? 'bg-zinc-800 dark:bg-zinc-100 text-white dark:text-zinc-900 border-zinc-800 dark:border-zinc-100 shadow-md scale-[1.02]'
+                            : 'bg-zinc-50 dark:bg-zinc-800/50 border-transparent text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300'
                         }`}
                       >
-                        {v.name}
+                        <div className='truncate'>{v.name}</div>
+                        <div className='opacity-75 text-[9px] mt-0.5'>
+                          Rp {Number(v.nominal).toLocaleString('id-ID')}
+                        </div>
                       </button>
                     )
                   })}
@@ -192,7 +258,7 @@ export const TransactionEditModal: React.FC<TransactionEditModalProps> = ({
                 </label>
                 <input
                   type='text'
-                  className='bg-zinc-50 dark:bg-zinc-800 p-4 rounded-xl outline-none w-full font-bold text-lg text-center'
+                  className='bg-zinc-50 dark:bg-zinc-800 p-3.5 rounded-xl outline-none w-full font-bold text-lg text-center'
                   value={localItem.harga_satuan.toLocaleString('id-ID')}
                   onChange={(e) =>
                     setLocalItem({
@@ -209,7 +275,7 @@ export const TransactionEditModal: React.FC<TransactionEditModalProps> = ({
                 </label>
                 <input
                   type='tel'
-                  className='bg-zinc-50 dark:bg-zinc-800 p-4 rounded-xl outline-none w-full font-medium text-center'
+                  className='bg-zinc-50 dark:bg-zinc-800 p-3.5 rounded-xl outline-none w-full font-medium text-center'
                   value={localItem.nomor_hp || ''}
                   onChange={(e) =>
                     setLocalItem({
@@ -226,18 +292,28 @@ export const TransactionEditModal: React.FC<TransactionEditModalProps> = ({
           <div className='flex gap-3 pt-4'>
             <button
               type='button'
-              onClick={onDelete}
-              className='hover:bg-red-50 px-6 py-4 rounded-2xl font-extrabold text-red-500 transition-colors cursor-pointer'
+              onClick={() => onDeleteItem(activeItem)}
+              className='hover:bg-red-50 dark:hover:bg-red-900/20 px-5 py-3.5 rounded-2xl font-extrabold text-red-500 text-sm transition-colors cursor-pointer'
             >
-              Hapus
+              {isGrouped ? 'Hapus Item' : 'Hapus'}
             </button>
             <button
               type='submit'
-              className='flex-1 bg-zinc-900 dark:bg-white shadow-xl py-4 rounded-2xl font-extrabold text-white dark:text-zinc-900 hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer'
+              className='flex-1 bg-zinc-900 dark:bg-white shadow-xl py-3.5 rounded-2xl font-extrabold text-white dark:text-zinc-900 text-sm hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer'
             >
-              Simpan
+              Simpan Perubahan
             </button>
           </div>
+
+          {isGrouped && (
+            <button
+              type='button'
+              onClick={onDeleteAll}
+              className='w-full py-2.5 rounded-xl border border-red-200 dark:border-red-900/40 bg-red-50/50 dark:bg-red-900/10 hover:bg-red-100 dark:hover:bg-red-900/30 font-bold text-red-600 dark:text-red-400 text-xs transition-colors cursor-pointer'
+            >
+              Hapus Semua ({items.length} Item) di Order #{activeItem.order_id}
+            </button>
+          )}
         </form>
       </div>
     </div>

@@ -7,7 +7,7 @@ export const useSalesSync = () => {
   const [sales, setSales] = useState<SaleDoc[]>([])
   const [currentCashier, setCurrentCashier] = useState('')
   const [isSyncing, setIsSyncing] = useState(false)
-  const [editingItem, setEditingItem] = useState<SaleDoc | null>(null)
+  const [editingItems, setEditingItems] = useState<SaleDoc[] | null>(null)
 
   const [confirmConfig, setConfirmConfig] = useState<{
     isOpen: boolean
@@ -240,8 +240,11 @@ export const useSalesSync = () => {
     })
   }
 
-  const handleEdit = (item: SaleDoc) => {
-    setEditingItem(item)
+  const handleEdit = (items: SaleDoc | SaleDoc[]) => {
+    const list = Array.isArray(items) ? items : [items]
+    if (list.length > 0) {
+      setEditingItems(list)
+    }
   }
 
   const saveEdit = async (updatedItem: SaleDoc) => {
@@ -249,19 +252,35 @@ export const useSalesSync = () => {
       const db = await initDB()
       const doc = await db.sales.findOne(updatedItem.transaction_id).exec()
       if (doc) {
+        const wasUnsynced = !doc.is_synced
+        const isPrintingMode =
+          typeof window !== 'undefined' &&
+          localStorage.getItem('is_printing_mode') === 'true'
+        const keepInPrintQueue =
+          wasUnsynced && isPrintingMode && updatedItem.type !== 'OUT'
+
         let newTotal = updatedItem.harga_satuan * updatedItem.qty
         if (updatedItem.type === 'OUT') {
           newTotal = updatedItem.total_harga
         }
 
         let newDisplayTotal = newTotal
-        const pkg = DEFAULT_TICKET_PACKAGES.find(
-          (p) =>
-            p.variant === updatedItem.variant &&
-            p.nominal === updatedItem.harga_satuan,
+        const savedPkgsStr =
+          typeof window !== 'undefined'
+            ? localStorage.getItem('ticket_packages')
+            : null
+        const availablePkgs = savedPkgsStr
+          ? JSON.parse(savedPkgsStr)
+          : DEFAULT_TICKET_PACKAGES
+
+        const pkg = availablePkgs.find(
+          (p: any) =>
+            p.name === updatedItem.nama_barang ||
+            (p.variant === updatedItem.variant &&
+              Number(p.nominal) === updatedItem.harga_satuan),
         )
-        if (pkg) {
-          newDisplayTotal = pkg.displayNominal * updatedItem.qty
+        if (pkg && updatedItem.type !== 'OUT') {
+          newDisplayTotal = Number(pkg.displayNominal ?? pkg.nominal) * updatedItem.qty
         }
 
         const patchedFields = {
@@ -280,12 +299,12 @@ export const useSalesSync = () => {
 
         await doc.patch(patchedFields)
 
-        if (navigator.onLine) {
+        if (!keepInPrintQueue && navigator.onLine) {
           await upsertSalesToDB([{ ...doc.toJSON(), ...patchedFields }])
           await doc.patch({ is_synced: true })
         }
       }
-      setEditingItem(null)
+      setEditingItems(null)
       setShowToast({
         show: true,
         message: 'Perubahan berhasil disimpan ✅',
@@ -301,31 +320,71 @@ export const useSalesSync = () => {
     }
   }
 
-  const deleteItem = () => {
-    if (!editingItem) return
+  const deleteItems = (itemsToDelete: SaleDoc[], isWholeOrder = false) => {
+    if (!itemsToDelete || itemsToDelete.length === 0) return
+
+    const orderId = itemsToDelete[0].order_id
+    const title = isWholeOrder
+      ? `Hapus Semua Item Order #${orderId}?`
+      : 'Hapus Item Transaksi?'
+    const message = isWholeOrder
+      ? `Seluruh ${itemsToDelete.length} item dalam Order #${orderId} akan ditandai terhapus di lokal dan Supabase.`
+      : `Item "${itemsToDelete[0].nama_barang} (${itemsToDelete[0].qty}x)" akan ditandai terhapus di lokal dan Supabase.`
+
     setConfirmConfig({
       isOpen: true,
-      title: 'Hapus Transaksi?',
-      message: 'Data transaksi ini akan ditandai terhapus di lokal dan Supabase.',
+      title,
+      message,
       variant: 'danger',
+      confirmText: 'Ya, Hapus',
       onConfirm: async () => {
+        setIsSyncing(true)
         try {
           const db = await initDB()
-          const doc = await db.sales.findOne(editingItem.transaction_id).exec()
-          if (doc) {
-            await doc.patch({ is_deleted: true, is_synced: false })
+          const ids = itemsToDelete.map((item) => item.transaction_id)
+          const docs = await db.sales
+            .find({ selector: { transaction_id: { $in: ids } } })
+            .exec()
+
+          if (docs.length > 0) {
+            await Promise.all(
+              docs.map((doc: any) =>
+                doc.patch({ is_deleted: true, is_synced: false }),
+              ),
+            )
+
             if (navigator.onLine) {
-              await upsertSalesToDB([
-                { ...doc.toJSON(), is_deleted: true },
-              ])
-              await doc.patch({ is_synced: true })
+              const payload = docs.map((doc: any) => ({
+                ...doc.toJSON(),
+                is_deleted: true,
+              }))
+              await upsertSalesToDB(payload)
+              await Promise.all(
+                docs.map((doc: any) => doc.patch({ is_synced: true })),
+              )
             }
           }
-          setEditingItem(null)
-        } catch (err) {
+
+          setEditingItems(null)
+          closeConfirm()
+          setShowToast({
+            show: true,
+            message: isWholeOrder
+              ? `Order #${orderId} berhasil dihapus ✅`
+              : 'Item transaksi berhasil dihapus ✅',
+            variant: 'success',
+          })
+        } catch (err: any) {
           console.error(err)
+          closeConfirm()
+          setShowToast({
+            show: true,
+            message: `Gagal menghapus transaksi: ${err.message || 'Cek koneksi'} ❌`,
+            variant: 'error',
+          })
+        } finally {
+          setIsSyncing(false)
         }
-        closeConfirm()
       },
     })
   }
@@ -334,8 +393,8 @@ export const useSalesSync = () => {
     sales,
     currentCashier,
     isSyncing,
-    editingItem,
-    setEditingItem,
+    editingItems,
+    setEditingItems,
     confirmConfig,
     showToast,
     setShowToast,
@@ -345,6 +404,6 @@ export const useSalesSync = () => {
     handleFetchServerData,
     handleEdit,
     saveEdit,
-    deleteItem,
+    deleteItems,
   }
 }

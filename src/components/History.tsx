@@ -10,8 +10,8 @@ const History = () => {
     sales,
     currentCashier,
     isSyncing,
-    editingItem,
-    setEditingItem,
+    editingItems,
+    setEditingItems,
     confirmConfig,
     showToast,
     setShowToast,
@@ -21,7 +21,7 @@ const History = () => {
     handleFetchServerData,
     handleEdit,
     saveEdit,
-    deleteItem,
+    deleteItems,
   } = useSalesSync()
 
   const [printSale, setPrintSale] = useState<any[] | null>(null)
@@ -243,12 +243,13 @@ const History = () => {
       </div>
 
       {/* Edit Modal (Redesigned) */}
-      {editingItem && (
+      {editingItems && editingItems.length > 0 && (
         <TransactionEditModal
-          item={editingItem}
-          onClose={() => setEditingItem(null)}
+          items={editingItems}
+          onClose={() => setEditingItems(null)}
           onSave={saveEdit}
-          onDelete={deleteItem}
+          onDeleteItem={(item) => deleteItems([item], false)}
+          onDeleteAll={() => deleteItems(editingItems, true)}
         />
       )}
 
